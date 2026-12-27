@@ -29,10 +29,13 @@ useHead(() => {
     publisher: { '@id': organizationId },
     inLanguage: 'zh-CN'
   }
-  const baiduVerification = settings.value.baiduSiteVerification || 'codeva-FZFaN7QKDC'
   const verificationMeta = [
-    baiduVerification
-      ? { key: 'baidu-site-verification', name: 'baidu-site-verification', content: baiduVerification }
+    settings.value.baiduSiteVerification
+      ? {
+          key: `baidu-site-verification-${settings.value.baiduSiteVerification}`,
+          name: 'baidu-site-verification',
+          content: settings.value.baiduSiteVerification
+        }
       : null,
     settings.value.googleSiteVerification
       ? { key: 'google-site-verification', name: 'google-site-verification', content: settings.value.googleSiteVerification }
