@@ -7,50 +7,74 @@ await usePageSeo({
   title: '新闻资讯',
   description: '奥飞新材公司新闻、行业新闻与技术动态。'
 })
-const { resolveMediaUrl } = useApiClient()
-const [{ data: categoryData }, { data: articleData }] = await Promise.all([
-  useApi<ApiArticleCategory[]>('public-article-categories', '/public/article-categories'),
-  useApi<PageResult<ApiArticleListItem>>('public-articles', '/public/articles?page=1&size=100')
-])
+
+const NEWS_PAGE_SIZE = 5
+const route = useRoute()
+const router = useRouter()
+const { request, resolveMediaUrl } = useApiClient()
+
+const { data: categoryData } = await useApi<ApiArticleCategory[]>(
+  'public-article-categories',
+  '/public/article-categories'
+)
 const categories = computed(() => [
   { code: 'all', name: '全部' },
   ...(categoryData.value ?? []).flatMap(item => [item, ...(item.children ?? [])]).map(item => ({ code: item.code, name: item.name }))
 ])
-const articles = computed(() => (articleData.value?.records ?? []).map(item => mapArticle(item, resolveMediaUrl)))
-const activeCategory = ref('all')
-const filtered = computed(() => activeCategory.value === 'all' ? articles.value : articles.value.filter(item => item.category === activeCategory.value))
-const NEWS_PAGE_SIZE = 5
-const newsPage = ref(1)
-const newsPageCount = computed(() => Math.ceil(filtered.value.length / NEWS_PAGE_SIZE))
-const pageArticles = computed(() => {
-  const start = (newsPage.value - 1) * NEWS_PAGE_SIZE
-  return filtered.value.slice(start, start + NEWS_PAGE_SIZE)
+
+const activeCategory = computed(() => {
+  const value = typeof route.query.category === 'string' ? route.query.category : 'all'
+  return categories.value.some(item => item.code === value) ? value : 'all'
+})
+const newsPage = computed(() => {
+  const parsed = Number(route.query.page)
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1
 })
 
-const visibleArticles = computed(() => {
-  return pageArticles.value.map((article) => {
-    const [year = '', month = '', day = ''] = article.date.split('-')
-    return {
-      ...article,
-      summary: article.summary.trim(),
-      dateDay: day || '--',
-      dateYearMonth: year && month ? `${year}-${month}` : article.date
+const { data: articleData } = await useAsyncData<PageResult<ApiArticleListItem> | null>(
+  'public-articles-paged',
+  () => request<PageResult<ApiArticleListItem>>('/public/articles', {
+    query: {
+      category: activeCategory.value === 'all' ? undefined : activeCategory.value,
+      page: newsPage.value,
+      size: NEWS_PAGE_SIZE
     }
-  })
+  }),
+  { default: () => null, watch: [activeCategory, newsPage] }
+)
+
+const totalArticles = computed(() => articleData.value?.total ?? 0)
+const newsPageCount = computed(() => Math.max(1, Math.ceil(totalArticles.value / NEWS_PAGE_SIZE)))
+const visibleArticles = computed(() => {
+  return (articleData.value?.records ?? [])
+    .map(item => mapArticle(item, resolveMediaUrl))
+    .map((article) => {
+      const [year = '', month = '', day = ''] = article.date.split('-')
+      return {
+        ...article,
+        summary: article.summary.trim(),
+        dateDay: day || '--',
+        dateYearMonth: year && month ? `${year}-${month}` : article.date
+      }
+    })
 })
+
+function buildQuery(category: string, page: number) {
+  const query: Record<string, string> = {}
+  if (category !== 'all') query.category = category
+  if (page > 1) query.page = String(page)
+  return query
+}
 
 function selectCategory(category: string) {
-  activeCategory.value = category
-  newsPage.value = 1
+  void router.push({ query: buildQuery(category, 1) })
 }
 
 function changeNewsPage(nextPage: number) {
-  newsPage.value = Math.min(Math.max(nextPage, 1), newsPageCount.value)
+  const target = Math.min(Math.max(nextPage, 1), newsPageCount.value)
+  if (target === newsPage.value) return
+  void router.push({ query: buildQuery(activeCategory.value, target) })
 }
-
-watch(filtered, () => {
-  newsPage.value = Math.min(newsPage.value, Math.max(newsPageCount.value, 1))
-})
 </script>
 
 <template>
@@ -104,9 +128,9 @@ watch(filtered, () => {
         </div>
         <p v-else class="empty-state">该栏目暂无已发布内容。</p>
         <nav v-if="newsPageCount > 1" class="news-index-pager" aria-label="新闻列表分页">
-          <button :disabled="newsPage === 1" type="button" @click="changeNewsPage(newsPage - 1)">← 上一页</button>
+          <button :disabled="newsPage <= 1" type="button" @click="changeNewsPage(newsPage - 1)">← 上一页</button>
           <span>第 {{ newsPage }} / {{ newsPageCount }} 页</span>
-          <button :disabled="newsPage === newsPageCount" type="button" @click="changeNewsPage(newsPage + 1)">下一页 →</button>
+          <button :disabled="newsPage >= newsPageCount" type="button" @click="changeNewsPage(newsPage + 1)">下一页 →</button>
         </nav>
       </div>
     </section>

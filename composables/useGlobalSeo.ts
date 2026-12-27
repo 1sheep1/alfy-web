@@ -1,5 +1,5 @@
 import type { ApiSeoGlobalSetting, ApiSeoRouteSetting } from '~/types/seo'
-import { normalizeSiteOrigin } from '~/utils/seo-url'
+import { normalizeSiteOrigin, runtimeIndexEnabled } from '~/utils/seo-url'
 
 const fallbackSettings: ApiSeoGlobalSetting = {
   baiduAnalyticsEnabled: false,
@@ -16,12 +16,6 @@ const fallbackSettings: ApiSeoGlobalSetting = {
   publicIndexEnabled: true,
   sameAs: [],
   titleTemplate: '%s｜奥飞新材'
-}
-
-function runtimeIndexEnabled(value: unknown) {
-  if (typeof value === 'boolean') return value
-  if (typeof value === 'string') return !['0', 'false', 'no', 'off'].includes(value.toLowerCase())
-  return true
 }
 
 export async function useGlobalSeo() {

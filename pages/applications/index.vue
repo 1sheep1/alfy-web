@@ -8,58 +8,81 @@ await usePageSeo({
   description: '奥飞新材建筑节能、工业节能、石油石化等领域的典型应用案例。'
 })
 
+const PAGE_SIZE = 9
 const route = useRoute()
 const router = useRouter()
-const { resolveMediaUrl } = useApiClient()
-const initialScene = typeof route.query.scene === 'string' ? route.query.scene : ''
-const caseEndpoint = `/public/cases?page=1&size=100${initialScene ? `&scene=${encodeURIComponent(initialScene)}` : ''}`
-const [{ data: categoryData }, { data: caseData }] = await Promise.all([
-  useApi<ApiCaseCategory[]>('public-case-categories', '/public/case-categories'),
-  useApi<PageResult<ApiCaseListItem>>(`public-cases-${initialScene || 'all'}`, caseEndpoint)
-])
+const { request, resolveMediaUrl } = useApiClient()
 
+const { data: categoryData } = await useApi<ApiCaseCategory[]>(
+  'public-case-categories',
+  '/public/case-categories'
+)
 const categories = computed(() => [
   { key: 'all', name: '全部案例' },
   ...(categoryData.value ?? []).map(category => ({ key: category.slug, name: category.name }))
 ])
-const caseEntries = computed(() => (caseData.value?.records ?? []).map(record => ({
-  record,
-  view: mapCase(record, resolveMediaUrl)
-})))
-const initialCategory = typeof route.query.category === 'string' ? route.query.category : 'all'
-const activeCategory = ref(initialCategory)
-const pageSize = 9
-const filteredCases = computed(() => caseEntries.value
-  .filter(({ record }) => activeCategory.value === 'all' || record.categorySlug === activeCategory.value)
-  .map(({ view }) => view))
-const {
-  changePage: setPage,
-  currentPage,
-  paginatedItems: paginatedCases,
-  paginationItems,
-  resetPage,
-  totalPages
-} = useClientPagination(filteredCases, pageSize)
+
+const activeScene = computed(() => (typeof route.query.scene === 'string' ? route.query.scene : ''))
+const activeCategory = computed(() => {
+  const value = typeof route.query.category === 'string' ? route.query.category : 'all'
+  return categories.value.some(item => item.key === value) ? value : 'all'
+})
+const currentPage = computed(() => {
+  const parsed = Number(route.query.page)
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1
+})
+
+const { data: caseData } = await useAsyncData<PageResult<ApiCaseListItem> | null>(
+  'public-cases-paged',
+  () => request<PageResult<ApiCaseListItem>>('/public/cases', {
+    query: {
+      category: activeCategory.value === 'all' ? undefined : activeCategory.value,
+      page: currentPage.value,
+      scene: activeScene.value || undefined,
+      size: PAGE_SIZE
+    }
+  }),
+  { default: () => null, watch: [activeCategory, activeScene, currentPage] }
+)
+
+const totalCases = computed(() => caseData.value?.total ?? 0)
+const totalPages = computed(() => Math.max(1, Math.ceil(totalCases.value / PAGE_SIZE)))
+const paginatedCases = computed(() => (caseData.value?.records ?? []).map(record => mapCase(record, resolveMediaUrl)))
+
+const paginationItems = computed<(number | string)[]>(() => {
+  if (totalPages.value <= 7) {
+    return Array.from({ length: totalPages.value }, (_, index) => index + 1)
+  }
+  const pages = [1, currentPage.value - 1, currentPage.value, currentPage.value + 1, totalPages.value]
+    .filter(page => page >= 1 && page <= totalPages.value)
+  const uniquePages = [...new Set(pages)].sort((left, right) => left - right)
+  return uniquePages.flatMap((page, index) => {
+    const previous = uniquePages[index - 1]
+    return previous && page - previous > 1 ? [`ellipsis-${previous}`, page] : [page]
+  })
+})
+
+function buildQuery(category: string, page: number, scene = activeScene.value) {
+  const query: Record<string, string> = {}
+  if (category !== 'all') query.category = category
+  if (scene) query.scene = scene
+  if (page > 1) query.page = String(page)
+  return query
+}
 
 function changeCategory(key: string) {
-  activeCategory.value = key
-  resetPage()
-  router.replace({ query: key === 'all' ? {} : { category: key } })
+  void router.push({ query: buildQuery(key, 1, '') })
 }
 
 function changePage(page: number) {
-  if (!setPage(page)) return
+  const target = Math.min(Math.max(page, 1), totalPages.value)
+  if (target === currentPage.value) return
+  void router.push({ query: buildQuery(activeCategory.value, target) })
   nextTick(() => document.querySelector('.case-filter-row')?.scrollIntoView({
     behavior: 'smooth',
     block: 'start'
   }))
 }
-
-watch([() => route.query.category, categories], ([category]) => {
-  const next = typeof category === 'string' && categories.value.some(item => item.key === category) ? category : 'all'
-  if (activeCategory.value !== next) resetPage()
-  activeCategory.value = next
-}, { immediate: true })
 </script>
 
 <template>
@@ -98,12 +121,12 @@ watch([() => route.query.category, categories], ([category]) => {
 
         <div class="product-filter-row case-filter-row">
           <span class="product-result-count" aria-live="polite">
-            共 {{ filteredCases.length }} 个案例
+            共 {{ totalCases }} 个案例
             <template v-if="totalPages > 1"> · 第 {{ currentPage }} / {{ totalPages }} 页</template>
           </span>
         </div>
 
-        <TransitionGroup v-if="filteredCases.length" name="catalog-list" tag="div" class="listing-grid case-catalog-grid">
+        <TransitionGroup v-if="paginatedCases.length" name="catalog-list" tag="div" class="listing-grid case-catalog-grid">
           <ContentCard
             v-for="item in paginatedCases"
             :key="item.id"
@@ -117,11 +140,11 @@ watch([() => route.query.category, categories], ([category]) => {
         </TransitionGroup>
         <div v-else class="empty-state">当前分类暂无已发布案例。</div>
 
-        <nav v-if="filteredCases.length > pageSize" class="product-pagination" aria-label="案例分页">
+        <nav v-if="totalPages > 1" class="product-pagination" aria-label="案例分页">
           <button
             type="button"
             class="pagination-nav"
-            :disabled="currentPage === 1"
+            :disabled="currentPage <= 1"
             aria-label="上一页"
             @click="changePage(currentPage - 1)"
           >
@@ -143,7 +166,7 @@ watch([() => route.query.category, categories], ([category]) => {
           <button
             type="button"
             class="pagination-nav"
-            :disabled="currentPage === totalPages"
+            :disabled="currentPage >= totalPages"
             aria-label="下一页"
             @click="changePage(currentPage + 1)"
           >

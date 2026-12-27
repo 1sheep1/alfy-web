@@ -1,3 +1,9 @@
+export function runtimeIndexEnabled(value: unknown) {
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'string') return !['0', 'false', 'no', 'off'].includes(value.toLowerCase())
+  return true
+}
+
 export function normalizeSiteOrigin(value?: null | string) {
   const fallback = 'https://alfy.com.cn'
   if (!value) return fallback

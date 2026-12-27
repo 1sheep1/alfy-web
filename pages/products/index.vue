@@ -8,53 +8,78 @@ await usePageSeo({
   description: '奥飞新材气凝胶材料、气凝胶涂料、气凝胶毡板及配套复合产品。'
 })
 
+const PAGE_SIZE = 8
 const route = useRoute()
 const router = useRouter()
-const { resolveMediaUrl } = useApiClient()
-const [{ data: categoryData }, { data: productData }] = await Promise.all([
-  useApi<ApiProductCategory[]>('public-product-categories', '/public/product-categories'),
-  useApi<PageResult<ApiProductListItem>>('public-products', '/public/products?page=1&size=100')
-])
+const { request, resolveMediaUrl } = useApiClient()
 
+const { data: categoryData } = await useApi<ApiProductCategory[]>(
+  'public-product-categories',
+  '/public/product-categories'
+)
 const categories = computed(() => [
   { key: 'all', name: '所有产品' },
   ...(categoryData.value ?? []).map(item => ({ key: item.slug, name: item.name }))
 ])
-const products = computed(() => (productData.value?.records ?? []).map(item => mapProduct(item, resolveMediaUrl)))
-const initialCategory = typeof route.query.category === 'string' ? route.query.category : 'all'
-const activeCategory = ref(initialCategory)
-const pageSize = 8
-const filteredProducts = computed(() => activeCategory.value === 'all'
-  ? products.value
-  : products.value.filter(item => item.category === activeCategory.value))
-const {
-  changePage: setPage,
-  currentPage,
-  paginatedItems: paginatedProducts,
-  paginationItems,
-  resetPage,
-  totalPages
-} = useClientPagination(filteredProducts, pageSize)
+
+const activeCategory = computed(() => {
+  const value = typeof route.query.category === 'string' ? route.query.category : 'all'
+  return categories.value.some(item => item.key === value) ? value : 'all'
+})
+const currentPage = computed(() => {
+  const parsed = Number(route.query.page)
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1
+})
+
+const { data: productData } = await useAsyncData<PageResult<ApiProductListItem> | null>(
+  'public-products-paged',
+  () => request<PageResult<ApiProductListItem>>('/public/products', {
+    query: {
+      category: activeCategory.value === 'all' ? undefined : activeCategory.value,
+      page: currentPage.value,
+      size: PAGE_SIZE
+    }
+  }),
+  { default: () => null, watch: [activeCategory, currentPage] }
+)
+
+const totalProducts = computed(() => productData.value?.total ?? 0)
+const totalPages = computed(() => Math.max(1, Math.ceil(totalProducts.value / PAGE_SIZE)))
+const paginatedProducts = computed(() => (productData.value?.records ?? []).map(item => mapProduct(item, resolveMediaUrl)))
+
+const paginationItems = computed<(number | string)[]>(() => {
+  if (totalPages.value <= 7) {
+    return Array.from({ length: totalPages.value }, (_, index) => index + 1)
+  }
+  const pages = [1, currentPage.value - 1, currentPage.value, currentPage.value + 1, totalPages.value]
+    .filter(page => page >= 1 && page <= totalPages.value)
+  const uniquePages = [...new Set(pages)].sort((left, right) => left - right)
+  return uniquePages.flatMap((page, index) => {
+    const previous = uniquePages[index - 1]
+    return previous && page - previous > 1 ? [`ellipsis-${previous}`, page] : [page]
+  })
+})
+
+function buildQuery(category: string, page: number) {
+  const query: Record<string, string> = {}
+  if (category !== 'all') query.category = category
+  if (page > 1) query.page = String(page)
+  return query
+}
 
 function changeCategory(key: string) {
-  activeCategory.value = key
-  resetPage()
-  router.replace({ query: key === 'all' ? {} : { category: key } })
+  void router.push({ query: buildQuery(key, 1) })
 }
 
 function changePage(page: number) {
-  if (!setPage(page)) return
+  const target = Math.min(Math.max(page, 1), totalPages.value)
+  if (target === currentPage.value) return
+  void router.push({ query: buildQuery(activeCategory.value, target) })
   nextTick(() => document.querySelector('.product-filter-row')?.scrollIntoView({
     behavior: 'smooth',
     block: 'start'
   }))
 }
-
-watch([() => route.query.category, categories], ([category]) => {
-  const next = typeof category === 'string' && categories.value.some(item => item.key === category) ? category : 'all'
-  if (activeCategory.value !== next) resetPage()
-  activeCategory.value = next
-}, { immediate: true })
 </script>
 
 <template>
@@ -85,21 +110,21 @@ watch([() => route.query.category, categories], ([category]) => {
 
         <div class="product-filter-row">
           <span class="product-result-count" aria-live="polite">
-            共 {{ filteredProducts.length }} 款产品
+            共 {{ totalProducts }} 款产品
             <template v-if="totalPages > 1"> · 第 {{ currentPage }} / {{ totalPages }} 页</template>
           </span>
         </div>
 
-        <TransitionGroup v-if="filteredProducts.length" name="catalog-list" tag="div" class="listing-grid client-product-grid">
+        <TransitionGroup v-if="paginatedProducts.length" name="catalog-list" tag="div" class="listing-grid client-product-grid">
           <ProductCard v-for="product in paginatedProducts" :key="product.id" :product="product" />
         </TransitionGroup>
         <div v-else class="empty-state">当前分类暂无已发布产品。</div>
 
-        <nav v-if="filteredProducts.length > pageSize" class="product-pagination" aria-label="产品分页">
+        <nav v-if="totalPages > 1" class="product-pagination" aria-label="产品分页">
           <button
             type="button"
             class="pagination-nav"
-            :disabled="currentPage === 1"
+            :disabled="currentPage <= 1"
             aria-label="上一页"
             @click="changePage(currentPage - 1)"
           >
@@ -121,7 +146,7 @@ watch([() => route.query.category, categories], ([category]) => {
           <button
             type="button"
             class="pagination-nav"
-            :disabled="currentPage === totalPages"
+            :disabled="currentPage >= totalPages"
             aria-label="下一页"
             @click="changePage(currentPage + 1)"
           >

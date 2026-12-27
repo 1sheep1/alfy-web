@@ -29,17 +29,18 @@ useHead(() => {
     publisher: { '@id': organizationId },
     inLanguage: 'zh-CN'
   }
+  const baiduVerification = settings.value.baiduSiteVerification || 'codeva-FZFaN7QKDC'
   const verificationMeta = [
-    settings.value.baiduSiteVerification
-      ? { name: 'baidu-site-verification', content: settings.value.baiduSiteVerification }
+    baiduVerification
+      ? { key: 'baidu-site-verification', name: 'baidu-site-verification', content: baiduVerification }
       : null,
     settings.value.googleSiteVerification
-      ? { name: 'google-site-verification', content: settings.value.googleSiteVerification }
+      ? { key: 'google-site-verification', name: 'google-site-verification', content: settings.value.googleSiteVerification }
       : null,
     settings.value.bingSiteVerification
-      ? { name: 'msvalidate.01', content: settings.value.bingSiteVerification }
+      ? { key: 'msvalidate-01', name: 'msvalidate.01', content: settings.value.bingSiteVerification }
       : null
-  ].filter(Boolean) as Array<{ content: string; name: string }>
+  ].filter(Boolean) as Array<{ content: string; key: string; name: string }>
   return {
     titleTemplate: settings.value.titleTemplate,
     meta: verificationMeta,

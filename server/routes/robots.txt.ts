@@ -1,12 +1,6 @@
 import type { ApiEnvelope } from '~/composables/useApi'
 import type { ApiSeoGlobalSetting } from '~/types/seo'
-import { normalizeSiteOrigin } from '~/utils/seo-url'
-
-function runtimeIndexEnabled(value: unknown) {
-  if (typeof value === 'boolean') return value
-  if (typeof value === 'string') return !['0', 'false', 'no', 'off'].includes(value.toLowerCase())
-  return true
-}
+import { normalizeSiteOrigin, runtimeIndexEnabled } from '~/utils/seo-url'
 
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig(event)

@@ -62,6 +62,7 @@ const secondaryArticleExcerpt = computed(() => {
 const fallbackHero = {
   id: -1,
   image: '/images/news-1.jpeg',
+  mobileImage: '/images/news-1.jpeg',
   eyebrow: '气凝胶材料 · 复合产品 · 应用方案',
   title: '奥飞新材料',
   highlight: '连接材料与产业',
@@ -73,17 +74,22 @@ const fallbackHero = {
 const heroSlides = computed(() => {
   const published = home.value?.banners ?? []
   if (!published.length) return [fallbackHero]
-  return published.map(slide => ({
-    id: slide.id,
-    image: resolveMediaUrl(slide.desktopImageUrl, '/images/news-1.jpeg', 1600),
-    backgroundActionTarget: slide.backgroundActionTarget,
-    eyebrow: slide.eyebrow || '',
-    title: slide.title,
-    highlight: slide.highlightText || '',
-    description: slide.summary || '',
-    primaryAction: slide.primaryAction,
-    secondaryAction: slide.secondaryAction
-  }))
+  return published.map((slide) => {
+    const desktopImage = resolveMediaUrl(slide.desktopImageUrl, '/images/news-1.jpeg', 1600)
+    const mobileImage = resolveMediaUrl(slide.mobileImageUrl, '', 800) || resolveMediaUrl(slide.desktopImageUrl, '/images/news-1.jpeg', 800)
+    return {
+      id: slide.id,
+      image: desktopImage,
+      mobileImage,
+      backgroundActionTarget: slide.backgroundActionTarget,
+      eyebrow: slide.eyebrow || '',
+      title: slide.title,
+      highlight: slide.highlightText || '',
+      description: slide.summary || '',
+      primaryAction: slide.primaryAction,
+      secondaryAction: slide.secondaryAction
+    }
+  })
 })
 
 // 预加载首屏第 1 张轮播图，提升 LCP；其余轮播图在页面空闲或切换时再加载，不与首屏抢带宽。
@@ -212,7 +218,7 @@ onBeforeUnmount(() => {
   <div class="home-page">
     <section class="home-hero" :class="{ 'has-proof': sectionEnabled('proof'), 'is-clickable': Boolean(currentHeroSlide.backgroundActionTarget) }" @click="handleHeroSurfaceClick" @mouseenter="heroPaused = true" @mouseleave="heroPaused = false" @focusin="heroPaused = true" @focusout="heroPaused = false" @touchstart.passive="startHeroTouch" @touchend.passive="endHeroTouch">
       <div class="hero-slides">
-        <button v-for="(slide, index) in heroSlides" :key="slide.id" class="hero-slide" :class="{ active: index === activeHeroSlide, clickable: Boolean(slide.backgroundActionTarget) }" :aria-hidden="index !== activeHeroSlide || !slide.backgroundActionTarget" :disabled="!slide.backgroundActionTarget" type="button" :aria-label="slide.backgroundActionTarget ? `查看 ${slide.title}` : undefined" :tabindex="index === activeHeroSlide && slide.backgroundActionTarget ? 0 : -1" :style="loadedHeroSlides.includes(index) ? { backgroundImage: `url(${slide.image})` } : undefined" @click="openHeroBackground(slide.backgroundActionTarget)" />
+        <button v-for="(slide, index) in heroSlides" :key="slide.id" class="hero-slide" :class="{ active: index === activeHeroSlide, clickable: Boolean(slide.backgroundActionTarget) }" :aria-hidden="index !== activeHeroSlide || !slide.backgroundActionTarget" :disabled="!slide.backgroundActionTarget" type="button" :aria-label="slide.backgroundActionTarget ? `查看 ${slide.title}` : undefined" :tabindex="index === activeHeroSlide && slide.backgroundActionTarget ? 0 : -1" :style="loadedHeroSlides.includes(index) ? { '--hero-image': `url(${slide.image})`, '--hero-image-mobile': `url(${slide.mobileImage})` } : undefined" @click="openHeroBackground(slide.backgroundActionTarget)" />
       </div>
       <div class="container home-hero-content">
         <p class="eyebrow eyebrow-light">{{ currentHeroSlide.eyebrow }}</p>

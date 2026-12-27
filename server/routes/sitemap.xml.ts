@@ -1,12 +1,6 @@
 import type { ApiEnvelope } from '~/composables/useApi'
 import type { ApiSeoGlobalSetting, ApiSeoUrl } from '~/types/seo'
-import { buildCanonical, normalizeSiteOrigin } from '~/utils/seo-url'
-
-function runtimeIndexEnabled(value: unknown) {
-  if (typeof value === 'boolean') return value
-  if (typeof value === 'string') return !['0', 'false', 'no', 'off'].includes(value.toLowerCase())
-  return true
-}
+import { buildCanonical, normalizeSiteOrigin, runtimeIndexEnabled } from '~/utils/seo-url'
 
 function escapeXml(value: string) {
   return value
