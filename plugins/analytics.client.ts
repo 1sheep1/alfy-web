@@ -10,38 +10,47 @@ function addScript(id: string, src?: string, content?: string) {
   document.head.appendChild(script)
 }
 
-export default defineNuxtPlugin(async (nuxtApp) => {
-  const config = useRuntimeConfig()
+export default defineNuxtPlugin((nuxtApp) => {
   const route = useRoute()
   const { request } = useApiClient()
   const { track, trackPageView } = useTracking()
-  let settings: ApiSeoGlobalSetting | null = null
-  try {
-    settings = await request<ApiSeoGlobalSetting>('/public/seo/settings', { optional: true })
-  } catch {
-    settings = null
-  }
-  if (!settings) return
 
-  const ga4Id = settings.ga4MeasurementId || ''
-  if (settings.ga4Enabled && /^G-[A-Z0-9]+$/.test(ga4Id)) {
-    const id = ga4Id
-    addScript('alfy-ga4', `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}`)
-    window.dataLayer = window.dataLayer || []
-    window.gtag = (...args: unknown[]) => window.dataLayer?.push(args)
-    window.gtag('js', new Date())
-    window.gtag('config', id, { send_page_view: false })
-  }
-  const baiduAnalyticsId = settings.baiduAnalyticsId || ''
-  if (settings.baiduAnalyticsEnabled && /^[A-Za-z0-9_-]+$/.test(baiduAnalyticsId)) {
-    window._hmt = window._hmt || []
-    addScript('alfy-baidu-analytics', `https://hm.baidu.com/hm.js?${encodeURIComponent(baiduAnalyticsId)}`)
-  }
-  const clarityProjectId = settings.clarityProjectId || ''
-  if (settings.clarityEnabled && /^[A-Za-z0-9]+$/.test(clarityProjectId)) {
-    const projectId = JSON.stringify(clarityProjectId)
-    addScript('alfy-clarity', undefined,
-      `(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y)})(window,document,"clarity","script",${projectId});`)
+  async function initAnalytics() {
+    // 优先复用 SSR 已注入的全局 SEO 配置，避免插件阻塞客户端水合或发重复请求。
+    let settings = (nuxtApp.payload.data['public-seo-settings'] as ApiSeoGlobalSetting | null | undefined) ?? null
+    if (!settings) {
+      try {
+        settings = await request<ApiSeoGlobalSetting>('/public/seo/settings', { optional: true })
+      } catch {
+        settings = null
+      }
+    }
+    if (!settings) return
+
+    const ga4Id = settings.ga4MeasurementId || ''
+    if (settings.ga4Enabled && /^G-[A-Z0-9]+$/.test(ga4Id)) {
+      const id = ga4Id
+      addScript('alfy-ga4', `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}`)
+      window.dataLayer = window.dataLayer || []
+      // Google gtag.js 要求向 dataLayer 推入 arguments 类数组对象，不能推入普通 Array。
+      window.gtag = function gtag() {
+        // eslint-disable-next-line prefer-rest-params
+        window.dataLayer?.push(arguments)
+      } as (...args: unknown[]) => void
+      window.gtag('js', new Date())
+      window.gtag('config', id, { send_page_view: false })
+    }
+    const baiduAnalyticsId = settings.baiduAnalyticsId || ''
+    if (settings.baiduAnalyticsEnabled && /^[A-Za-z0-9_-]+$/.test(baiduAnalyticsId)) {
+      window._hmt = window._hmt || []
+      addScript('alfy-baidu-analytics', `https://hm.baidu.com/hm.js?${encodeURIComponent(baiduAnalyticsId)}`)
+    }
+    const clarityProjectId = settings.clarityProjectId || ''
+    if (settings.clarityEnabled && /^[A-Za-z0-9]+$/.test(clarityProjectId)) {
+      const projectId = JSON.stringify(clarityProjectId)
+      addScript('alfy-clarity', undefined,
+        `(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y)})(window,document,"clarity","script",${projectId});`)
+    }
   }
 
   captureUtmAttribution(route.query)
@@ -55,7 +64,7 @@ export default defineNuxtPlugin(async (nuxtApp) => {
     trackPageView(path)
   })
 
-  document.addEventListener('click', (event) => {
+  const handleClick = (event: MouseEvent) => {
     const target = event.target as HTMLElement | null
     const link = target?.closest('a')
     const button = target?.closest('button, [data-cta]') as HTMLElement | null
@@ -69,5 +78,13 @@ export default defineNuxtPlugin(async (nuxtApp) => {
     } else if (button?.dataset.cta) {
       track('cta_click', { cta_name: button.dataset.cta, page_path: pagePath, position: button.dataset.position || 'button' })
     }
-  }, { passive: true })
+  }
+
+  document.addEventListener('click', handleClick, { passive: true })
+  nuxtApp.hook('app:mounted', () => {
+    void initAnalytics()
+  })
+  import.meta.hot?.dispose(() => {
+    document.removeEventListener('click', handleClick)
+  })
 })

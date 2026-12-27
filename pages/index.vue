@@ -75,7 +75,7 @@ const heroSlides = computed(() => {
   if (!published.length) return [fallbackHero]
   return published.map(slide => ({
     id: slide.id,
-    image: resolveMediaUrl(slide.desktopImageUrl, '/images/news-1.jpeg'),
+    image: resolveMediaUrl(slide.desktopImageUrl, '/images/news-1.jpeg', 1600),
     backgroundActionTarget: slide.backgroundActionTarget,
     eyebrow: slide.eyebrow || '',
     title: slide.title,
@@ -84,6 +84,24 @@ const heroSlides = computed(() => {
     primaryAction: slide.primaryAction,
     secondaryAction: slide.secondaryAction
   }))
+})
+
+// 预加载首屏第 1 张轮播图，提升 LCP；其余轮播图在页面空闲或切换时再加载，不与首屏抢带宽。
+useHead(() => {
+  const firstImage = heroSlides.value[0]?.image
+  return firstImage
+    ? {
+        link: [
+          {
+            key: 'preload-hero-first',
+            rel: 'preload',
+            as: 'image',
+            href: firstImage,
+            fetchpriority: 'high'
+          }
+        ]
+      }
+    : {}
 })
 
 const sceneRail = shallowRef<HTMLElement | null>(null)
@@ -121,14 +139,32 @@ function selectScene(key: string) {
 }
 
 const activeHeroSlide = ref(0)
+const loadedHeroSlides = ref<number[]>([0])
 const heroPaused = ref(false)
 const heroTouchStartX = ref<number | null>(null)
 let heroTimer: ReturnType<typeof setInterval> | undefined
+let heroPreloadTimer: ReturnType<typeof setTimeout> | undefined
 
+const ensureHeroSlideLoaded = (index: number) => {
+  if (!loadedHeroSlides.value.includes(index)) {
+    loadedHeroSlides.value = [...loadedHeroSlides.value, index]
+  }
+}
 const currentHeroSlide = computed(() => heroSlides.value[activeHeroSlide.value] || heroSlides.value[0] || fallbackHero)
-const goToHeroSlide = (index: number) => { activeHeroSlide.value = index }
-const nextHeroSlide = () => { activeHeroSlide.value = (activeHeroSlide.value + 1) % heroSlides.value.length }
-const previousHeroSlide = () => { activeHeroSlide.value = (activeHeroSlide.value - 1 + heroSlides.value.length) % heroSlides.value.length }
+const goToHeroSlide = (index: number) => {
+  ensureHeroSlideLoaded(index)
+  activeHeroSlide.value = index
+}
+const nextHeroSlide = () => {
+  const next = (activeHeroSlide.value + 1) % heroSlides.value.length
+  ensureHeroSlideLoaded(next)
+  activeHeroSlide.value = next
+}
+const previousHeroSlide = () => {
+  const prev = (activeHeroSlide.value - 1 + heroSlides.value.length) % heroSlides.value.length
+  ensureHeroSlideLoaded(prev)
+  activeHeroSlide.value = prev
+}
 const openHeroBackground = (target?: null | string) => {
   if (target) void navigateTo(target)
 }
@@ -154,6 +190,12 @@ watch(heroSlides, (slides) => {
 })
 
 onMounted(() => {
+  if (heroSlides.value.length > 1) {
+    // 延迟预加载其余轮播图，避免首屏多张全屏大图同时争抢带宽。
+    heroPreloadTimer = setTimeout(() => {
+      loadedHeroSlides.value = heroSlides.value.map((_, index) => index)
+    }, 2500)
+  }
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
   heroTimer = setInterval(() => {
     if (!heroPaused.value && heroSlides.value.length > 1) nextHeroSlide()
@@ -162,6 +204,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (heroTimer) clearInterval(heroTimer)
+  if (heroPreloadTimer) clearTimeout(heroPreloadTimer)
 })
 </script>
 
@@ -169,7 +212,7 @@ onBeforeUnmount(() => {
   <div class="home-page">
     <section class="home-hero" :class="{ 'has-proof': sectionEnabled('proof'), 'is-clickable': Boolean(currentHeroSlide.backgroundActionTarget) }" @click="handleHeroSurfaceClick" @mouseenter="heroPaused = true" @mouseleave="heroPaused = false" @focusin="heroPaused = true" @focusout="heroPaused = false" @touchstart.passive="startHeroTouch" @touchend.passive="endHeroTouch">
       <div class="hero-slides">
-        <button v-for="(slide, index) in heroSlides" :key="slide.id" class="hero-slide" :class="{ active: index === activeHeroSlide, clickable: Boolean(slide.backgroundActionTarget) }" :aria-hidden="index !== activeHeroSlide || !slide.backgroundActionTarget" :disabled="!slide.backgroundActionTarget" type="button" :aria-label="slide.backgroundActionTarget ? `查看 ${slide.title}` : undefined" :tabindex="index === activeHeroSlide && slide.backgroundActionTarget ? 0 : -1" :style="{ backgroundImage: `url(${slide.image})` }" @click="openHeroBackground(slide.backgroundActionTarget)" />
+        <button v-for="(slide, index) in heroSlides" :key="slide.id" class="hero-slide" :class="{ active: index === activeHeroSlide, clickable: Boolean(slide.backgroundActionTarget) }" :aria-hidden="index !== activeHeroSlide || !slide.backgroundActionTarget" :disabled="!slide.backgroundActionTarget" type="button" :aria-label="slide.backgroundActionTarget ? `查看 ${slide.title}` : undefined" :tabindex="index === activeHeroSlide && slide.backgroundActionTarget ? 0 : -1" :style="loadedHeroSlides.includes(index) ? { backgroundImage: `url(${slide.image})` } : undefined" @click="openHeroBackground(slide.backgroundActionTarget)" />
       </div>
       <div class="container home-hero-content">
         <p class="eyebrow eyebrow-light">{{ currentHeroSlide.eyebrow }}</p>
@@ -201,11 +244,11 @@ onBeforeUnmount(() => {
           <div class="about-actions">
             <NuxtLink class="button button-primary" to="/about">企业介绍 <ArrowUpRightIcon /></NuxtLink>
             <NuxtLink class="button button-outline" to="/about#team">研发团队 <ArrowUpRightIcon /></NuxtLink>
-            <NuxtLink class="button button-outline" to="/technology">气凝胶技术 <ArrowUpRightIcon /></NuxtLink>
-            <NuxtLink class="button button-outline" to="/technology">复合材料技术 <ArrowUpRightIcon /></NuxtLink>
+            <NuxtLink class="button button-outline" to="/technology/aerogel-material">气凝胶技术 <ArrowUpRightIcon /></NuxtLink>
+            <NuxtLink class="button button-outline" to="/technology/aerogel-composite">复合材料技术 <ArrowUpRightIcon /></NuxtLink>
           </div>
         </div>
-        <figure class="media-frame about-media"><img :src="resolveMediaUrl(homeSection('about')?.imageUrl, '/images/university.jpeg')" :alt="homeSection('about')?.title || '中南大学粉末冶金学院'" decoding="async" loading="lazy"></figure>
+        <figure class="media-frame about-media"><img :src="resolveMediaUrl(homeSection('about')?.imageUrl, '/images/university.jpeg', 800)" :alt="homeSection('about')?.title || '中南大学粉末冶金学院'" decoding="async" loading="lazy"></figure>
       </div>
     </section>
 

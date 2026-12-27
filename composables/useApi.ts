@@ -37,8 +37,6 @@ export function useApiClient() {
     try {
       const response = await $fetch<ApiEnvelope<T>>(url, {
         baseURL,
-        // CMS 内容需要在发布后立即可重新获取，避免浏览器复用旧的 GET 响应。
-        cache: !fetchOptions.method || fetchOptions.method === 'GET' ? 'no-store' : undefined,
         ...fetchOptions
       } as never)
       if (response.code !== 0) {
@@ -54,14 +52,18 @@ export function useApiClient() {
     }
   }
 
-  function resolveMediaUrl(value?: null | string, fallback = '') {
+  function resolveMediaUrl(value?: null | string, fallback = '', width?: number) {
     if (!value) return fallback
-    if (/^(?:data:|https?:\/\/)/i.test(value)) return value
-    if (!value.startsWith('/')) return value
-    if (/^https?:\/\//i.test(publicBaseURL)) {
-      return new URL(value, publicBaseURL).toString()
+    let resolved = value
+    if (width && width > 0 && /^\/api\/v1\/public\/media\/\d+$/.test(resolved)) {
+      resolved = `${resolved}?w=${Math.round(width)}`
     }
-    return value
+    if (/^(?:data:|https?:\/\/)/i.test(resolved)) return resolved
+    if (!resolved.startsWith('/')) return resolved
+    if (/^https?:\/\//i.test(publicBaseURL)) {
+      return new URL(resolved, publicBaseURL).toString()
+    }
+    return resolved
   }
 
   return { baseURL, request, resolveMediaUrl }

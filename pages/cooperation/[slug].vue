@@ -61,7 +61,7 @@ await usePageSeo({
       :title="content.title"
       :highlight="pageData.highlightText || ''"
       :description="content.summary || ''"
-      :image="resolveMediaUrl(content.coverImageUrl, definition.fallbackImage)"
+      :image="resolveMediaUrl(content.coverImageUrl, definition.fallbackImage, 1600)"
     >
       <div class="button-row">
         <button class="button button-primary" data-cta="cooperation-inquiry" data-position="cooperation-hero" type="button" @click="open">

@@ -32,8 +32,8 @@ const highlight = computed(() =>
   hero.value ? (hero.value.highlightText ?? '') : props.highlight)
 const description = computed(() =>
   hero.value ? (hero.value.summary ?? '') : props.description)
-const image = computed(() => resolveMediaUrl(hero.value?.backgroundImageUrl, props.image))
-const mobileImage = computed(() => resolveMediaUrl(hero.value?.mobileBackgroundImageUrl, image.value))
+const image = computed(() => resolveMediaUrl(hero.value?.backgroundImageUrl, props.image, 1600))
+const mobileImage = computed(() => resolveMediaUrl(hero.value?.mobileBackgroundImageUrl, image.value, 800))
 const actions = computed(() => [hero.value?.primaryAction, hero.value?.secondaryAction]
   .filter(action => action?.label && action?.target))
 </script>
