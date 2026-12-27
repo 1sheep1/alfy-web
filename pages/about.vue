@@ -4,9 +4,11 @@ import { computed } from 'vue'
 import { useApiClient } from '~/composables/useApi'
 import { resolveRichTextHtml } from '~/composables/useContentMapper'
 
-const { data: content } = await useApi<ApiContentPage>('public-page-about', '/public/pages/about', { optional: true })
-const { data: apiTeam } = await useApi<ApiTeamMember[]>('public-about-team', '/public/about/team-members', { optional: true })
-const { data: apiFacilities } = await useApi<ApiBaseFacility[]>('public-about-facilities', '/public/about/base-facilities', { optional: true })
+const [{ data: content }, { data: apiTeam }, { data: apiFacilities }] = await Promise.all([
+  useApi<ApiContentPage>('public-page-about', '/public/pages/about', { optional: true }),
+  useApi<ApiTeamMember[]>('public-about-team', '/public/about/team-members', { optional: true }),
+  useApi<ApiBaseFacility[]>('public-about-facilities', '/public/about/base-facilities', { optional: true })
+])
 const { resolveMediaUrl } = useApiClient()
 const resolvedContentHtml = computed(() =>
   resolveRichTextHtml(content.value?.contentHtml, resolveMediaUrl),
@@ -56,21 +58,19 @@ const milestones = computed<TimelineItem[]>(() => {
     return defaultMilestones
   }
 
-  return aboutData.historyItems
-    .map((item, index) => {
-      const fallback = defaultMilestones[index]
-      const mediaId = Number(item.imageMediaId)
-      const image = Number.isSafeInteger(mediaId) && mediaId > 0
-        ? `/api/v1/public/media/${mediaId}`
-        : item.imageUrl || fallback?.image || ''
-      return {
-        date: item.date?.trim() || fallback?.date || '',
-        image: resolveMediaUrl(image),
-        text: item.text?.trim() || fallback?.text || '',
-        title: item.title?.trim() || fallback?.title || ''
-      }
-    })
-    .filter((item) => item.date || item.title || item.text || item.image)
+  return aboutData.historyItems.map((item, index) => {
+    const fallback = defaultMilestones[index]
+    const mediaId = Number(item.imageMediaId)
+    const image = Number.isSafeInteger(mediaId) && mediaId > 0
+      ? `/api/v1/public/media/${mediaId}`
+      : item.imageUrl || fallback?.image || ''
+    return {
+      date: item.date?.trim() || fallback?.date || '',
+      image: resolveMediaUrl(image, '', 800),
+      text: item.text?.trim() || fallback?.text || '',
+      title: item.title?.trim() || fallback?.title || ''
+    }
+  })
 })
 
 // 后台尚未维护数据时的兜底内容（与迁移前页面展示一致）；
@@ -97,7 +97,7 @@ const team = computed(() => {
       role: member.role,
       name: member.name,
       text: member.bio || '',
-      image: member.photoUrl ? resolveMediaUrl(member.photoUrl) : legacyTeamImages[member.name] ?? ''
+      image: member.photoUrl ? resolveMediaUrl(member.photoUrl, '', 480) : legacyTeamImages[member.name] ?? ''
     }))
   }
   return [
@@ -115,7 +115,7 @@ const facilities = computed(() => {
     return list.map((facility) => ({
       name: facility.name,
       address: facility.address || '',
-      image: facility.imageUrl ? resolveMediaUrl(facility.imageUrl) : legacyFacilityImages[facility.name] ?? ''
+      image: facility.imageUrl ? resolveMediaUrl(facility.imageUrl, '', 800) : legacyFacilityImages[facility.name] ?? ''
     }))
   }
   return [

@@ -52,7 +52,7 @@ function normalizeBlocks(value: unknown): TechnologyBlock[] {
       return {
         title: String(record.title || record.name || ''),
         description: String(record.description || record.text || record.value || ''),
-        imageUrl: configuredImage ? resolveMediaUrl(configuredImage) : ''
+        imageUrl: configuredImage ? resolveMediaUrl(configuredImage, '', 800) : ''
       }
     })
     .filter(item => item.title || item.description)
@@ -61,7 +61,7 @@ function normalizeBlocks(value: unknown): TechnologyBlock[] {
 const capabilityRows = computed(() => normalizeBlocks(page.value?.capabilityRows))
 const pillars = computed(() => normalizeBlocks(page.value?.pillars))
 const fallback = pageDefaults[slug]!
-const heroImage = computed(() => resolveMediaUrl(page.value?.heroImageUrl, fallback.image))
+const heroImage = computed(() => resolveMediaUrl(page.value?.heroImageUrl, fallback.image, 1600))
 const { settings: globalSeo } = await useGlobalSeo()
 await usePageSeo({
   title: () => normalizeDocumentTitle(page.value?.seoTitle || page.value?.title, fallback.label),

@@ -9,20 +9,24 @@ import type {
 } from '~/types/api'
 import type { ApplicationScene, Article, CaseProject, Product } from '~/types/content'
 
-type MediaResolver = (value?: null | string, fallback?: string) => string
+type MediaResolver = (value?: null | string, fallback?: string, width?: number) => string
 
-const MANAGED_RICH_TEXT_MEDIA = /(\bsrc\s*=\s*["'])(\/api\/v1\/public\/media\/\d+|alfy-media:(\d+))(["'])/gi
+const MANAGED_RICH_TEXT_MEDIA = /(<(img|video|source)\b[^>]*?\bsrc\s*=\s*["'])(\/api\/v1\/public\/media\/\d+|alfy-media:(\d+))(["'])/gi
 
 /**
  * 富文本由 v-html 直接渲染，不能经过 Vue 的 :src 绑定。将正文中的媒体地址
- * 转为 API 服务的完整地址，避免开发环境错误地请求 Nuxt 的 localhost:3000。
+ * 转为 API 服务的完整地址，并为正文图片自动附加按需宽度（w=1200），避免原图拖慢加载。
  */
 export function resolveRichTextHtml(value: null | string | undefined, resolveMedia: MediaResolver) {
   if (!value) return ''
-  return value.replaceAll(MANAGED_RICH_TEXT_MEDIA, (_match, prefix: string, source: string, mediaId: string | undefined, suffix: string) => {
-    const mediaUrl = mediaId ? `/api/v1/public/media/${mediaId}` : source
-    return `${prefix}${resolveMedia(mediaUrl)}${suffix}`
-  })
+  return value.replaceAll(
+    MANAGED_RICH_TEXT_MEDIA,
+    (_match, prefix: string, tagName: string, source: string, mediaId: string | undefined, suffix: string) => {
+      const mediaUrl = mediaId ? `/api/v1/public/media/${mediaId}` : source
+      const width = tagName.toLowerCase() === 'img' ? 1200 : undefined
+      return `${prefix}${resolveMedia(mediaUrl, '', width)}${suffix}`
+    }
+  )
 }
 
 function formatContentDate(value?: null | string) {
@@ -45,13 +49,14 @@ export function mapProduct(
   item: ApiProductDetail | ApiProductListItem,
   resolveMedia: MediaResolver
 ): Product {
+  const isDetail = 'contentHtml' in item
   return {
     category: item.category,
     categoryName: item.categoryName,
-    contentHtml: 'contentHtml' in item ? resolveRichTextHtml(item.contentHtml, resolveMedia) : '',
+    contentHtml: isDetail ? resolveRichTextHtml(item.contentHtml, resolveMedia) : '',
     features: item.features || [],
     id: item.id,
-    image: resolveMedia(item.coverImageUrl, '/images/aerogel-powder.jpg'),
+    image: resolveMedia(item.coverImageUrl, '/images/aerogel-powder.jpg', isDetail ? 1200 : 800),
     name: item.name,
     seo: 'seo' in item ? item.seo : null,
     slug: item.slug,
@@ -63,7 +68,7 @@ export function mapProduct(
 export function mapScene(item: ApiApplicationScene, resolveMedia: MediaResolver): ApplicationScene {
   return {
     id: item.id,
-    image: resolveMedia(item.coverImageUrl, '/images/news-3.jpeg'),
+    image: resolveMedia(item.coverImageUrl, '/images/news-3.jpeg', 800),
     key: item.key,
     name: item.name,
     slogan: item.slogan || item.name,
@@ -75,13 +80,14 @@ export function mapCase(
   item: ApiCaseDetail | ApiCaseListItem,
   resolveMedia: MediaResolver
 ): CaseProject {
+  const isDetail = 'contentHtml' in item
   return {
     background: 'background' in item ? item.background || '' : '',
     category: item.category || '应用案例',
-    contentHtml: 'contentHtml' in item ? resolveRichTextHtml(item.contentHtml, resolveMedia) : '',
+    contentHtml: isDetail ? resolveRichTextHtml(item.contentHtml, resolveMedia) : '',
     customerNeed: 'customerNeed' in item ? item.customerNeed || '' : '',
     id: item.id,
-    image: resolveMedia(item.coverImageUrl, '/images/news-3.jpeg'),
+    image: resolveMedia(item.coverImageUrl, '/images/news-3.jpeg', isDetail ? 1600 : 800),
     implementation: 'implementation' in item ? item.implementation || '' : '',
     location: item.location || '',
     relatedProducts: 'relatedProducts' in item ? item.relatedProducts : [],
@@ -98,6 +104,7 @@ export function mapArticle(
   item: ApiArticleDetail | ApiArticleListItem,
   resolveMedia: MediaResolver
 ): Article {
+  const isDetail = 'contentHtml' in item
   const category = item.categories[0]
   const media = 'media' in item ? item.media : []
   const coverMedia = media.find(entry => entry.usageType === 'COVER') || media.find(entry => entry.mediaType === 'IMAGE')
@@ -106,10 +113,10 @@ export function mapArticle(
   return {
     category: category?.code || 'all',
     categoryName: category?.name || '新闻资讯',
-    contentHtml: 'contentHtml' in item ? resolveRichTextHtml(item.contentHtml, resolveMedia) : '',
+    contentHtml: isDetail ? resolveRichTextHtml(item.contentHtml, resolveMedia) : '',
     date: formatContentDate(item.sourcePublishedAt || item.publishedAt),
     id: item.id,
-    image: resolveMedia(coverUrl, '/images/launch-2.jpg'),
+    image: resolveMedia(coverUrl, '/images/launch-2.jpg', isDetail ? 1200 : 800),
     slug: item.slug,
     sourceUrl: 'sourceUrl' in item ? item.sourceUrl || '' : '',
     summary: item.summary || '',
